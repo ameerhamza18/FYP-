@@ -56,8 +56,9 @@ services:
       SENTRY_DSN: ${SENTRY_DSN:-}
       CAMPAIGN_WEBHOOK_URL: ${CAMPAIGN_WEBHOOK_URL:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-1.5-flash}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       GEMINI_BASE_URL: ${GEMINI_BASE_URL:-https://generativelanguage.googleapis.com/v1beta}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-20}
       WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
     depends_on:
       db:

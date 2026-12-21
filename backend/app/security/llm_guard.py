@@ -62,7 +62,8 @@ def validate_llm_output(output: str, strict_schema: bool = False) -> str:
         raise ValueError("LLM output contained credential-like material — rejected")
     if strict_schema:
         lowered = output.lower()
-        if not all(sec in lowered for sec in ALLOWED_SECTIONS):
+        normalized_headings = re.sub(r"[*_#]+", "", lowered)
+        if not all(sec in normalized_headings for sec in ALLOWED_SECTIONS):
             raise ValueError("LLM output violated required section schema (Summary / Why / What to do)")
         if "```" in output:
             raise ValueError("LLM output contained disallowed code block")

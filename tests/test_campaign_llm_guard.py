@@ -120,3 +120,56 @@ def test_gemini_explainer_mocked_success(monkeypatch, request):
     assert source == "llm"
     assert "High phishing danger" in explanation
 
+
+def test_gemini_3_thinking_config_and_thought_filtering(monkeypatch, request):
+    import httpx
+    import services.llm.explainer as explainer
+    from app.config import get_settings
+    from services.llm.explainer import generate_explanation
+
+    monkeypatch.setenv("GEMINI_API_KEY", '"AQ.test-quoted-key"')
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.8-flash")
+    get_settings.cache_clear()
+    request.addfinalizer(get_settings.cache_clear)
+    monkeypatch.setattr(explainer, "settings", get_settings())
+
+    captured = {}
+
+    class MockResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"thought": True, "text": "Internal reasoning trace..."},
+                                {
+                                    "text": "**Summary**: Critical phishing alert.\n**Why this is risky**: Credential theft link.\n**What you should do**: Block and report."
+                                },
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    def mock_post(self, url, **kwargs):
+        captured["url"] = url
+        captured["kwargs"] = kwargs
+        return MockResponse()
+
+    monkeypatch.setattr(httpx.Client, "post", mock_post)
+
+    verdict = {"risk_score": 92, "risk_level": "CRITICAL", "threat_type": "Phishing", "recommendation": "Block sender."}
+    explanation, source = generate_explanation(verdict, [], [], "Verify account now")
+    assert source == "llm"
+    assert "Internal reasoning trace" not in explanation
+    assert "Critical phishing alert" in explanation
+    assert captured["kwargs"]["params"]["key"] == "AQ.test-quoted-key"
+    gen_cfg = captured["kwargs"]["json"]["generationConfig"]
+    assert gen_cfg["maxOutputTokens"] == 2048
+    assert gen_cfg["thinkingConfig"] == {"thinkingLevel": "LOW"}
+
+
