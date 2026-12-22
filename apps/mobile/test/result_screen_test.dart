@@ -203,8 +203,9 @@ void main() {
 
     testWidgets('shows the latency line when the API reported one',
         (tester) async {
+      // In IEEE-754 double precision, 3.65 is 3.6499999999999999..., so toStringAsFixed(1) formats as '3.6'.
       await pumpReport(tester, buildResult(latencyMs: 3.65));
-      expect(find.text('Analyzed in 3.7 ms'), findsOneWidget);
+      expect(find.text('Analyzed in 3.6 ms'), findsOneWidget);
     });
   });
 }
