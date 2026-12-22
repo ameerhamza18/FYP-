@@ -73,6 +73,11 @@ export default function ResultReport({ analysis }: { analysis: AnalysisDetail })
               <RiskBadge level={analysis.risk_level} score={analysis.risk_score} />
               <Chip tone="brand">{analysis.threat_type}</Chip>
               <Chip>{analysis.input_type.toUpperCase()}</Chip>
+              {analysis.explanation_source === 'llm' && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#BCE6D7] bg-[#DFF4EC] px-3 py-1 text-[11px] font-semibold text-[#158067]">
+                  Gemini AI
+                </span>
+              )}
               {analysis.campaign_flagged && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-risk-critical/30 bg-[#FCE4E4] px-3 py-1 text-[11px] font-semibold text-risk-critical">
                   <span className="h-1.5 w-1.5 rounded-full bg-risk-critical tl-beacon" />
@@ -85,7 +90,9 @@ export default function ResultReport({ analysis }: { analysis: AnalysisDetail })
               {analysis.risk_score}
               <span className="text-2xl text-muted"> / 100 Risk Index</span>
             </h2>
-            <p className="mt-2.5 text-sm leading-relaxed text-muted">{analysis.explanation}</p>
+            <p className="mt-2.5 whitespace-pre-line text-sm leading-relaxed text-muted">
+              {analysis.explanation}
+            </p>
 
             <div className="mt-5 rounded-[20px] border border-[#C8D2FA] bg-[#EEF1FE]/80 px-5 py-4 dark:border-border-default dark:bg-surface-muted">
               <p className="text-[11px] font-bold uppercase tracking-wider text-[#28326B] dark:text-[#C4B5FD]">
@@ -260,7 +267,7 @@ export default function ResultReport({ analysis }: { analysis: AnalysisDetail })
         <div>
           <span className="block text-[11px] font-medium text-muted">Synthesizer Mode</span>
           <span className="mt-0.5 block text-sm font-bold text-foreground">
-            {analysis.explanation_source === 'llm' ? 'Fine-Tuned LLM' : 'Rule Consensus Matrix'}
+            {analysis.explanation_source === 'llm' ? 'Gemini AI (Live LLM)' : 'Template Fallback'}
           </span>
         </div>
         <div>

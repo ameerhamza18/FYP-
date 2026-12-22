@@ -227,6 +227,7 @@ class AdminAnalysisOut(BaseModel):
     risk_level: str
     threat_type: str
     campaign_flagged: bool
+    explanation_source: str = "template"
     latency_ms: Optional[float] = None
     content_snippet: str
     created_at: object

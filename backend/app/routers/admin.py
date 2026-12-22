@@ -161,6 +161,7 @@ def analyses(
             risk_level=a.risk_level,
             threat_type=a.threat_type,
             campaign_flagged=a.campaign_flagged,
+            explanation_source=a.explanation_source or "template",
             latency_ms=a.latency_ms,
             content_snippet=a.content_snippet,
             created_at=a.created_at,
@@ -530,8 +531,10 @@ def delete_user(
 
 @router.get("/metrics")
 def operational_metrics(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    from app.config import get_settings
     from services.nlp.classifier import get_classifier
     classifier = get_classifier()
+    cfg = get_settings()
 
     total_analyses = db.query(func.count(Analysis.id)).scalar() or 0
     total_users = db.query(func.count(User.id)).scalar() or 0
@@ -541,6 +544,20 @@ def operational_metrics(db: Session = Depends(get_db), _: User = Depends(require
     ).scalar() or 0
     avg_latency = db.query(func.avg(Analysis.latency_ms)).scalar() or 0.0
     custom_ioc_count = db.query(func.count(ThreatIOC.id)).filter(ThreatIOC.is_active.is_(True)).scalar() or 0
+    llm_responses = (
+        db.query(func.count(Analysis.id))
+        .filter(Analysis.explanation_source == "llm")
+        .scalar()
+        or 0
+    )
+    template_fallbacks = (
+        db.query(func.count(Analysis.id))
+        .filter(Analysis.explanation_source != "llm")
+        .scalar()
+        or 0
+    )
+    gemini_configured = bool((cfg.gemini_api_key or "").strip())
+    openai_configured = bool((cfg.openai_api_key or "").strip())
 
     return {
         "status": "healthy",
@@ -560,6 +577,15 @@ def operational_metrics(db: Session = Depends(get_db), _: User = Depends(require
         "ml_engine": {
             "model_loaded": classifier.available,
             "mode": "hybrid-ml-rules" if classifier.available else "rules-intel-fallback",
+        },
+        "llm_engine": {
+            "configured": gemini_configured or openai_configured,
+            "provider": "gemini" if gemini_configured else ("openai" if openai_configured else "template"),
+            "primary_model": cfg.gemini_model if gemini_configured else (cfg.openai_model if openai_configured else None),
+            "fallback_model": cfg.gemini_fallback_model if gemini_configured else None,
+            "llm_responses": llm_responses,
+            "template_fallbacks": template_fallbacks,
+            "llm_ratio_pct": round((llm_responses / total_analyses * 100), 1) if total_analyses else 0.0,
         },
     }
 

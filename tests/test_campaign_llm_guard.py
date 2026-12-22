@@ -167,9 +167,70 @@ def test_gemini_3_thinking_config_and_thought_filtering(monkeypatch, request):
     assert source == "llm"
     assert "Internal reasoning trace" not in explanation
     assert "Critical phishing alert" in explanation
-    assert captured["kwargs"]["params"]["key"] == "AQ.test-quoted-key"
+    assert "params" not in captured["kwargs"]
+    assert captured["kwargs"]["headers"]["x-goog-api-key"] == "AQ.test-quoted-key"
     gen_cfg = captured["kwargs"]["json"]["generationConfig"]
     assert gen_cfg["maxOutputTokens"] == 2048
     assert gen_cfg["thinkingConfig"] == {"thinkingLevel": "LOW"}
+
+
+def test_gemini_automatic_fallback_on_503(monkeypatch, request):
+    import httpx
+    import services.llm.explainer as explainer
+    from app.config import get_settings
+    from services.llm.explainer import generate_explanation
+
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.test-fallback-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.8-flash")
+    monkeypatch.setenv("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
+    get_settings.cache_clear()
+    request.addfinalizer(get_settings.cache_clear)
+    monkeypatch.setattr(explainer, "settings", get_settings())
+
+    called_urls = []
+
+    class OverloadResponse:
+        def __init__(self, url: str):
+            self.url = url
+
+        def raise_for_status(self):
+            req = httpx.Request("POST", self.url)
+            resp = httpx.Response(503, request=req)
+            raise httpx.HTTPStatusError("503 Service Unavailable", request=req, response=resp)
+
+    class SuccessResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": "Summary: Phishing detected via fallback model.\nWhy this is risky: Malicious link.\nWhat you should do: Do not open the link."
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    def mock_post(self, url, **kwargs):
+        called_urls.append(url)
+        if "gemini-3.8-flash" in url:
+            return OverloadResponse(url)
+        return SuccessResponse()
+
+    monkeypatch.setattr(httpx.Client, "post", mock_post)
+
+    verdict = {"risk_score": 88, "risk_level": "HIGH", "threat_type": "Phishing", "recommendation": "Ignore."}
+    explanation, source = generate_explanation(verdict, [], [], "Suspicious SMS")
+    assert source == "llm"
+    assert "fallback model" in explanation
+    assert len(called_urls) == 2
+    assert "models/gemini-3.8-flash:generateContent" in called_urls[0]
+    assert "models/gemini-3.5-flash-lite:generateContent" in called_urls[1]
 
 

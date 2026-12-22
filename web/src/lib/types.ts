@@ -98,6 +98,7 @@ export interface AdminAnalysis {
   risk_level: string;
   threat_type: string;
   campaign_flagged: boolean;
+  explanation_source?: string;
   latency_ms?: number | null;
   content_snippet: string;
   created_at: string;
@@ -195,6 +196,15 @@ export interface AdminMetrics {
   ml_engine: {
     model_loaded: boolean;
     mode: string;
+  };
+  llm_engine?: {
+    configured: boolean;
+    provider: string;
+    primary_model?: string | null;
+    fallback_model?: string | null;
+    llm_responses: number;
+    template_fallbacks: number;
+    llm_ratio_pct: number;
   };
 }
 

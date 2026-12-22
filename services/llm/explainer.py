@@ -38,6 +38,10 @@ SYSTEM_PROMPT = (
 )
 
 
+_RETRYABLE_GEMINI_STATUS_CODES = {404, 429, 500, 502, 503, 504}
+_DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.5-flash-lite"
+
+
 def _build_gemini_generation_config(model: str) -> Dict:
     """Build generationConfig with sufficient token headroom for Gemini 3 thinking models."""
     config: Dict = {
@@ -47,6 +51,25 @@ def _build_gemini_generation_config(model: str) -> Dict:
     if (model or "").strip().lower().startswith("gemini-3"):
         config["thinkingConfig"] = {"thinkingLevel": "LOW"}
     return config
+
+
+def _candidate_gemini_models(primary_model: str, fallback_model: str) -> List[str]:
+    """Return ordered, deduplicated [primary, fallback] model names."""
+    models: List[str] = []
+    for candidate in (primary_model, fallback_model):
+        cleaned = (candidate or "").strip().strip('"').strip("'")
+        if cleaned and cleaned not in models:
+            models.append(cleaned)
+    return models
+
+
+def _should_try_fallback_model(exc: Exception) -> bool:
+    """Return True when a Gemini failure is model-capacity/transient and worth retrying on fallback."""
+    if isinstance(exc, (httpx.TimeoutException, httpx.TransportError)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in _RETRYABLE_GEMINI_STATUS_CODES
+    return False
 
 
 def _extract_gemini_text(data: Dict) -> str:
@@ -134,36 +157,53 @@ def generate_explanation(verdict: Dict, indicators: List[Dict],
                          se_findings: List[Dict], snippet: str = "") -> tuple:
     """Return (explanation_text, source) where source is 'llm' or 'template'."""
     api_key = (settings.gemini_api_key or "").strip().strip('"').strip("'")
-    model = (settings.gemini_model or "").strip().strip('"').strip("'")
-    if api_key:
-        try:
-            with httpx.Client(timeout=settings.llm_timeout_seconds) as client:
-                resp = client.post(
-                    f"{settings.gemini_base_url.rstrip('/')}/models/{model}:generateContent",
-                    params={"key": api_key},
-                    headers={
-                        "Content-Type": "application/json",
-                        "x-goog-api-key": api_key,
-                    },
-                    json={
-                        "system_instruction": {
-                            "parts": [{"text": SYSTEM_PROMPT}]
+    primary_model = (settings.gemini_model or "").strip().strip('"').strip("'")
+    fallback_model = getattr(settings, "gemini_fallback_model", _DEFAULT_GEMINI_FALLBACK_MODEL)
+    models_to_try = _candidate_gemini_models(primary_model, fallback_model)
+
+    if api_key and models_to_try:
+        user_prompt = build_user_prompt(verdict, indicators, se_findings)
+        for idx, model in enumerate(models_to_try):
+            has_next = idx < len(models_to_try) - 1
+            attempt_timeout = (
+                min(float(settings.llm_timeout_seconds), 8.0)
+                if has_next
+                else float(settings.llm_timeout_seconds)
+            )
+            try:
+                with httpx.Client(timeout=attempt_timeout) as client:
+                    resp = client.post(
+                        f"{settings.gemini_base_url.rstrip('/')}/models/{model}:generateContent",
+                        headers={
+                            "Content-Type": "application/json",
+                            "x-goog-api-key": api_key,
                         },
-                        "contents": [
-                            {
-                                "role": "user",
-                                "parts": [{"text": build_user_prompt(verdict, indicators, se_findings)}],
-                            }
-                        ],
-                        "generationConfig": _build_gemini_generation_config(model),
-                    },
-                )
-                resp.raise_for_status()
-                content = _extract_gemini_text(resp.json())
-                return validate_llm_output(content, strict_schema=True), "llm"
-        except Exception as exc:  # noqa: BLE001 — degrade gracefully, never fail the analysis
-            logger.warning("Gemini LLM explanation failed (%s) — using template fallback", exc)
-            return template_explanation(verdict, indicators, se_findings, snippet), "template"
+                        json={
+                            "system_instruction": {
+                                "parts": [{"text": SYSTEM_PROMPT}]
+                            },
+                            "contents": [
+                                {
+                                    "role": "user",
+                                    "parts": [{"text": user_prompt}],
+                                }
+                            ],
+                            "generationConfig": _build_gemini_generation_config(model),
+                        },
+                    )
+                    resp.raise_for_status()
+                    content = _extract_gemini_text(resp.json())
+                    return validate_llm_output(content, strict_schema=True), "llm"
+            except Exception as exc:  # noqa: BLE001 — degrade gracefully, never fail the analysis
+                if has_next and _should_try_fallback_model(exc):
+                    next_model = models_to_try[idx + 1]
+                    logger.warning(
+                        "Gemini model '%s' unavailable (%s) — falling back to '%s'",
+                        model, exc, next_model,
+                    )
+                    continue
+                logger.warning("Gemini LLM explanation failed on '%s' (%s) — using template fallback", model, exc)
+                break
 
     if settings.openai_api_key:
         try:
@@ -195,36 +235,53 @@ async def async_generate_explanation(verdict: Dict, indicators: List[Dict],
                                      se_findings: List[Dict], snippet: str = "") -> tuple:
     """Async variant using httpx.AsyncClient to avoid blocking the event loop."""
     api_key = (settings.gemini_api_key or "").strip().strip('"').strip("'")
-    model = (settings.gemini_model or "").strip().strip('"').strip("'")
-    if api_key:
-        try:
-            async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds) as client:
-                resp = await client.post(
-                    f"{settings.gemini_base_url.rstrip('/')}/models/{model}:generateContent",
-                    params={"key": api_key},
-                    headers={
-                        "Content-Type": "application/json",
-                        "x-goog-api-key": api_key,
-                    },
-                    json={
-                        "system_instruction": {
-                            "parts": [{"text": SYSTEM_PROMPT}]
+    primary_model = (settings.gemini_model or "").strip().strip('"').strip("'")
+    fallback_model = getattr(settings, "gemini_fallback_model", _DEFAULT_GEMINI_FALLBACK_MODEL)
+    models_to_try = _candidate_gemini_models(primary_model, fallback_model)
+
+    if api_key and models_to_try:
+        user_prompt = build_user_prompt(verdict, indicators, se_findings)
+        for idx, model in enumerate(models_to_try):
+            has_next = idx < len(models_to_try) - 1
+            attempt_timeout = (
+                min(float(settings.llm_timeout_seconds), 8.0)
+                if has_next
+                else float(settings.llm_timeout_seconds)
+            )
+            try:
+                async with httpx.AsyncClient(timeout=attempt_timeout) as client:
+                    resp = await client.post(
+                        f"{settings.gemini_base_url.rstrip('/')}/models/{model}:generateContent",
+                        headers={
+                            "Content-Type": "application/json",
+                            "x-goog-api-key": api_key,
                         },
-                        "contents": [
-                            {
-                                "role": "user",
-                                "parts": [{"text": build_user_prompt(verdict, indicators, se_findings)}],
-                            }
-                        ],
-                        "generationConfig": _build_gemini_generation_config(model),
-                    },
-                )
-                resp.raise_for_status()
-                content = _extract_gemini_text(resp.json())
-                return validate_llm_output(content, strict_schema=True), "llm"
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Async Gemini LLM explanation failed (%s) — using template fallback", exc)
-            return template_explanation(verdict, indicators, se_findings, snippet), "template"
+                        json={
+                            "system_instruction": {
+                                "parts": [{"text": SYSTEM_PROMPT}]
+                            },
+                            "contents": [
+                                {
+                                    "role": "user",
+                                    "parts": [{"text": user_prompt}],
+                                }
+                            ],
+                            "generationConfig": _build_gemini_generation_config(model),
+                        },
+                    )
+                    resp.raise_for_status()
+                    content = _extract_gemini_text(resp.json())
+                    return validate_llm_output(content, strict_schema=True), "llm"
+            except Exception as exc:  # noqa: BLE001
+                if has_next and _should_try_fallback_model(exc):
+                    next_model = models_to_try[idx + 1]
+                    logger.warning(
+                        "Async Gemini model '%s' unavailable (%s) — falling back to '%s'",
+                        model, exc, next_model,
+                    )
+                    continue
+                logger.warning("Async Gemini LLM explanation failed on '%s' (%s) — using template fallback", model, exc)
+                break
 
     if settings.openai_api_key:
         try:

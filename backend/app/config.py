@@ -166,7 +166,10 @@ class Settings:
         )
     )
     gemini_model: str = field(
-        default_factory=lambda: _env("GEMINI_MODEL", "gemini-1.5-flash")
+        default_factory=lambda: _env("GEMINI_MODEL", "gemini-3.8-flash")
+    )
+    gemini_fallback_model: str = field(
+        default_factory=lambda: _env("GEMINI_FALLBACK_MODEL", "gemini-3.5-flash-lite")
     )
     llm_timeout_seconds: float = field(
         default_factory=lambda: _env_float("LLM_TIMEOUT_SECONDS", 2.0)

@@ -1381,8 +1381,17 @@ function SocDashboard() {
                                   <p className="truncate font-semibold text-foreground">
                                     {item.threat_type || 'Telemetry Scan'}
                                   </p>
-                                  <p className="truncate text-[11px] text-muted">
-                                    #IR-{item.id} · {relativeTime(item.created_at)}
+                                  <p className="truncate text-[11px] text-muted flex items-center gap-1.5">
+                                    <span>#IR-{item.id} · {relativeTime(item.created_at)}</span>
+                                    <span
+                                      className={`inline-flex items-center rounded-full px-1.5 py-0.2 text-[9px] font-semibold ${
+                                        item.explanation_source === 'llm'
+                                          ? 'bg-[#DFF4EC] text-[#158067]'
+                                          : 'bg-surface-muted text-muted'
+                                      }`}
+                                    >
+                                      {item.explanation_source === 'llm' ? 'Gemini AI' : 'Template'}
+                                    </span>
                                   </p>
                                   {isExpanded && (
                                     <p className="mt-1.5 max-w-xs font-mono text-[11px] text-muted whitespace-normal">
@@ -1471,14 +1480,64 @@ function SocDashboard() {
                     </h2>
                   </div>
 
-                  <span className="rounded-full border border-black/10 bg-white/75 dark:bg-surface px-3 py-1 text-[11px] font-medium text-[#141416] dark:text-foreground">
-                    {metrics?.ml_engine?.model_loaded ? '15k TF-IDF Live' : '4-Engine Core'}
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                      metrics?.llm_engine?.configured
+                        ? 'border-[#BCE6D7] bg-[#DFF4EC] text-[#158067]'
+                        : 'border-black/10 bg-white/75 dark:bg-surface text-[#141416] dark:text-foreground'
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        metrics?.llm_engine?.configured ? 'bg-[#158067]' : 'bg-muted'
+                      }`}
+                    />
+                    {metrics?.llm_engine?.configured ? 'Gemini Live' : 'Template Mode'}
                   </span>
                 </div>
 
-                <div className="mt-4 space-y-2.5 rounded-2xl bg-white/45 dark:bg-black/20 p-3 backdrop-blur-md border border-white/60 dark:border-white/10">
-                  <div className="rounded-xl bg-white/95 dark:bg-surface px-3.5 py-2.5 text-xs font-medium text-[#141416] dark:text-foreground shadow-2xs">
-                    What insights are active across SOC channels?
+                {/* Live Gemini LLM vs Template Usage Telemetry */}
+                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                  <div className="rounded-2xl bg-white/85 dark:bg-surface px-3.5 py-2.5 border border-white/70 dark:border-border-default shadow-2xs">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#158067]">
+                      Gemini Responded
+                    </span>
+                    <div className="mt-0.5 flex items-baseline gap-1.5">
+                      <span className="text-xl font-bold tabular-nums text-[#141416] dark:text-foreground">
+                        {formatNumber(metrics?.llm_engine?.llm_responses ?? 0)}
+                      </span>
+                      <span className="text-[11px] font-medium text-muted">
+                        ({metrics?.llm_engine?.llm_ratio_pct ?? 0}%)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="rounded-2xl bg-white/85 dark:bg-surface px-3.5 py-2.5 border border-white/70 dark:border-border-default shadow-2xs">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-muted">
+                      Template Fallback
+                    </span>
+                    <div className="mt-0.5 flex items-baseline gap-1.5">
+                      <span className="text-xl font-bold tabular-nums text-[#141416] dark:text-foreground">
+                        {formatNumber(metrics?.llm_engine?.template_fallbacks ?? 0)}
+                      </span>
+                      <span className="text-[11px] font-medium text-muted">scans</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 space-y-2 rounded-2xl bg-white/45 dark:bg-black/20 p-3 backdrop-blur-md border border-white/60 dark:border-white/10">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-white/95 dark:bg-surface px-3.5 py-2 text-[11px] font-medium text-[#141416] dark:text-foreground shadow-2xs">
+                    <span className="text-muted">Active LLM Chain:</span>
+                    <span className="font-mono font-semibold text-[#158067]">
+                      {metrics?.llm_engine?.primary_model
+                        ? `${metrics.llm_engine.primary_model}${
+                            metrics.llm_engine.fallback_model
+                              ? ` → ${metrics.llm_engine.fallback_model}`
+                              : ''
+                          }`
+                        : metrics?.ml_engine?.model_loaded
+                        ? '15k TF-IDF + Template'
+                        : 'Deterministic Template'}
+                    </span>
                   </div>
                   <div className="rounded-xl bg-white/95 dark:bg-surface px-3.5 py-2.5 text-xs leading-relaxed text-[#4B5563] dark:text-muted shadow-2xs">
                     Lead campaign <strong className="text-[#141416] dark:text-foreground">{activeCampaign.signature.slice(0, 26)}</strong> has{' '}

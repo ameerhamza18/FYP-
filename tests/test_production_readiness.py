@@ -221,3 +221,25 @@ def test_sentry_init_and_retention_worker():
     # Retention helper executes cleanly against the active DB
     res = _run_retention_once()
     assert res["status"] == "success"
+
+
+def test_admin_metrics_reports_gemini_llm_vs_template_counts(client, admin_headers, user_headers):
+    client.post(
+        "/api/analyze/text",
+        json={"text": "SBP Urgent: share OTP 123456 at http://verify-acct-alert.xyz", "source": "sms"},
+        headers=user_headers,
+    )
+    r = client.get("/api/admin/metrics", headers=admin_headers)
+    assert r.status_code == 200
+    body = r.json()
+    assert "llm_engine" in body
+    llm_eng = body["llm_engine"]
+    for key in ("configured", "provider", "primary_model", "fallback_model",
+                "llm_responses", "template_fallbacks", "llm_ratio_pct"):
+        assert key in llm_eng
+    assert llm_eng["llm_responses"] + llm_eng["template_fallbacks"] == body["database"]["total_analyses"]
+
+    feed = client.get("/api/admin/analyses?limit=5", headers=admin_headers)
+    assert feed.status_code == 200
+    assert feed.json()["items"][0]["explanation_source"] in ("llm", "template")
+
