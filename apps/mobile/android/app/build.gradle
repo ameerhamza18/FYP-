@@ -32,7 +32,7 @@ if (keyPropertiesFile.exists()) {
 
 android {
     namespace "com.trustlayer.app"
-    compileSdk 34
+    compileSdk 35
     ndkVersion flutter.ndkVersion
 
     compileOptions {

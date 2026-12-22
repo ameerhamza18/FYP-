@@ -3,7 +3,11 @@
 /// These need no device or emulator — `flutter test` renders the widget tree on
 /// the Dart VM. The viewport is enlarged so ListView children below the fold are
 /// laid out and can be asserted on.
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:trustlayer/models/analysis_result.dart';
@@ -41,10 +45,66 @@ Future<void> pumpReport(WidgetTester tester, AnalysisResult result) async {
   await tester.pumpAndSettle();
 }
 
+Uint8List? _loadSdkFallbackFontBytes() {
+  final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? '';
+  final candidates = <String>[
+    if (flutterRoot.isNotEmpty) ...[
+      '$flutterRoot/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf',
+      '$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
+    ],
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+    r'C:\Windows\Fonts\arial.ttf',
+  ];
+  for (final path in candidates) {
+    final file = File(path);
+    if (file.existsSync()) {
+      return file.readAsBytesSync();
+    }
+  }
+  return null;
+}
+
 void main() {
-  // Never hit the network for fonts during tests.
+  // Never hit the network for fonts during tests; serve SDK fallback font via AssetManifest.
   setUpAll(() {
+    TestWidgetsFlutterBinding.ensureInitialized();
     GoogleFonts.config.allowRuntimeFetching = false;
+
+    const fontAssets = <String>[
+      'google_fonts/PlusJakartaSans-Regular.ttf',
+      'google_fonts/PlusJakartaSans-Medium.ttf',
+      'google_fonts/PlusJakartaSans-SemiBold.ttf',
+      'google_fonts/PlusJakartaSans-Bold.ttf',
+      'google_fonts/PlusJakartaSans-ExtraBold.ttf',
+      'google_fonts/PlusJakartaSans-Italic.ttf',
+    ];
+    final fontBytes = _loadSdkFallbackFontBytes();
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMessageHandler('flutter/assets', (ByteData? message) async {
+      if (message == null) return null;
+      final key = utf8.decode(
+        message.buffer.asUint8List(message.offsetInBytes, message.lengthInBytes),
+      );
+      if (key == 'AssetManifest.bin') {
+        return const StandardMessageCodec().encodeMessage(<Object?, Object?>{
+          for (final asset in fontAssets)
+            asset: <Object?>[
+              <Object?, Object?>{'asset': asset},
+            ],
+        });
+      }
+      if (key == 'AssetManifest.json') {
+        final jsonBytes = utf8.encode(
+          jsonEncode({for (final asset in fontAssets) asset: [asset]}),
+        );
+        return ByteData.sublistView(Uint8List.fromList(jsonBytes));
+      }
+      if (fontBytes != null && key.startsWith('google_fonts/PlusJakartaSans-')) {
+        return ByteData.sublistView(fontBytes);
+      }
+      return null;
+    });
   });
 
   group('risk verdict rendering', () {
