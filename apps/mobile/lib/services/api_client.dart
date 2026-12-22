@@ -229,9 +229,10 @@ class TrustApiClient {
   /// expired token lands the user on the login screen with an explanation,
   /// rather than on a home screen where every action fails.
   Future<void> me() async {
+    final headers = _headers(await _token());
     final r = await _send(() => http.get(
           Uri.parse('${ApiConfig.baseUrl}/api/auth/me'),
-          headers: _headers(await _token()),
+          headers: headers,
         ));
     _decode(r);
   }
@@ -243,9 +244,10 @@ class TrustApiClient {
   /// tap "Analyze". Requires a currently valid token — an expired one gains
   /// nothing here and surfaces as [SessionExpiredException].
   Future<String> refreshSession() async {
+    final headers = _headers(await _token());
     final r = await _send(() => http.post(
           Uri.parse('${ApiConfig.baseUrl}/api/auth/refresh'),
-          headers: _headers(await _token()),
+          headers: headers,
         ));
     final body = _decode(r) as Map<String, dynamic>;
     final token = body['access_token'] as String;
@@ -272,9 +274,10 @@ class TrustApiClient {
   }
 
   Future<void> deleteAccount() async {
+    final headers = _headers(await _token());
     final r = await _send(() => http.delete(
           Uri.parse('${ApiConfig.baseUrl}/api/auth/me'),
-          headers: _headers(await _token()),
+          headers: headers,
         ));
     _decode(r);
     await TokenStore.clear();
@@ -302,9 +305,10 @@ class TrustApiClient {
     }
     final from = sender?.trim();
     final reqId = clientRequestId?.trim();
+    final headers = _headers(await _token());
     final r = await _send(() => http.post(
           Uri.parse('${ApiConfig.baseUrl}/api/analyze/text'),
-          headers: _headers(await _token()),
+          headers: headers,
           body: jsonEncode({
             'text': text.trim(),
             'source': source,
@@ -324,9 +328,10 @@ class TrustApiClient {
       throw ApiException('Enter the link you want to check.');
     }
     final reqId = clientRequestId?.trim();
+    final headers = _headers(await _token());
     final r = await _send(() => http.post(
           Uri.parse('${ApiConfig.baseUrl}/api/analyze/url'),
-          headers: _headers(await _token()),
+          headers: headers,
           body: jsonEncode({
             'url': trimmed,
             if (reqId != null && reqId.isNotEmpty) 'client_request_id': reqId,
@@ -366,9 +371,10 @@ class TrustApiClient {
 
   Future<List<AnalysisResult>> history({int limit = 20}) async {
     final safeLimit = limit.clamp(1, 100);
+    final headers = _headers(await _token());
     final r = await _send(() => http.get(
           Uri.parse('${ApiConfig.baseUrl}/api/analyze/history?limit=$safeLimit'),
-          headers: _headers(await _token()),
+          headers: headers,
         ));
     final list = _decode(r) as List<dynamic>;
     return list.map((e) => AnalysisResult.fromJson(e as Map<String, dynamic>)).toList();
